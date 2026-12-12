@@ -1,0 +1,24 @@
+# Maven & Java
+backend/target/
+*.class
+*.jar
+*.war
+*.ear
+*.log
+
+# Node & Frontend
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+frontend/coverage/
+npm-debug.log*
+
+# IDE & OS
+.idea/
+.vscode/
+*.iml
+.DS_Store
+Thumbs.db
+
+# Generated handoff binary archives (keep scripts/docs tracked)
+handoff/*.zip

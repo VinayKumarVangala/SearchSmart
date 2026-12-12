@@ -1,0 +1,46 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: searchsmart-backend
+  jackson:
+    serialization:
+      write-dates-as-timestamps: false
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
+
+searchsmart:
+  dataset:
+    seed: 20260412
+    target-unique-terms: 12000
+    export-snapshot-on-startup: false
+  search:
+    default-limit: 8
+    max-limit: 20
+    default-user-id: anonymous
+    max-incremental-sessions: 500
+  ranking:
+    prefix-weight: 0.40
+    graph-weight: 0.25
+    history-weight: 0.20
+    frequency-weight: 0.15
+  cache:
+    max-entries: 1000
+    ttl-seconds: 300
+  typo:
+    trigger-threshold: 3
+    max-edit-distance: 2
+    max-suggestions: 5
+  trending:
+    recent-window-minutes: 60
+  cors:
+    allowed-origins:
+      - http://localhost:5173
+      - http://127.0.0.1:5173
+      - http://localhost:4173
+      - http://127.0.0.1:4173
