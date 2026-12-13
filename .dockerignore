@@ -1,0 +1,13 @@
+**
+!Dockerfile
+!frontend/
+!frontend/**
+frontend/node_modules/
+frontend/dist/
+frontend/*.tsbuildinfo
+!backend/
+!backend/pom.xml
+!backend/src/
+!backend/src/**
+!data/
+!data/relevance-ground-truth.json
