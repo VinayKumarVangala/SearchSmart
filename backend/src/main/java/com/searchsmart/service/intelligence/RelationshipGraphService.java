@@ -22,10 +22,9 @@ import java.util.Set;
 /**
  * In-memory weighted product relationship graph built ONCE at startup from SearchDataStore.
  *
- * Uses adjacency lists {@code Map<Integer, List<WeightedEdge>>}:
- * - Enriches ranking context ONLY for candidates that already satisfied exact-prefix matching.
- * - Produces strictly separated related-product suggestions so unrelated items never leak
- *   into the exact-prefix suggestion list.
+ * Uses adjacency lists {@code Map<Integer, List<WeightedEdge>>} plus a precomputed
+ * O(1) {@code canonicalTermIdByProductId} map so neither ranking nor related-product
+ * lookup ever scans the dictionary during a query.
  */
 @Service
 public class RelationshipGraphService {
@@ -43,6 +42,8 @@ public class RelationshipGraphService {
 
     private final SearchDataStore dataStore;
     private Map<Integer, List<WeightedEdge>> adjacencyList = Map.of();
+    private Map<Integer, List<WeightedEdge>> reverseAdjacencyList = Map.of();
+    private Map<Integer, Integer> canonicalTermIdByProductId = Map.of();
 
     public RelationshipGraphService(SearchDataStore dataStore) {
         this.dataStore = dataStore;
@@ -54,6 +55,16 @@ public class RelationshipGraphService {
         if (products.isEmpty()) {
             return;
         }
+
+        // Precompute O(1) productId -> canonical PRODUCT SearchTerm id map once at startup
+        Map<Integer, Integer> termMap = new HashMap<>(products.size() * 2);
+        for (SearchTerm t : dataStore.getDictionary()) {
+            if (t.type() == TermType.PRODUCT) {
+                termMap.putIfAbsent(t.productId(), t.id());
+            }
+        }
+        this.canonicalTermIdByProductId = Collections.unmodifiableMap(termMap);
+
         Map<String, List<Product>> byBrand = new HashMap<>();
         Map<String, List<Product>> byCategory = new HashMap<>();
         for (Product p : products) {
@@ -62,6 +73,7 @@ public class RelationshipGraphService {
         }
 
         Map<Integer, List<WeightedEdge>> built = new HashMap<>(products.size() * 2);
+        Map<Integer, List<WeightedEdge>> reverseBuilt = new HashMap<>(products.size() * 2);
 
         for (Product p : products) {
             List<WeightedEdge> edges = new ArrayList<>(8);
@@ -91,7 +103,7 @@ public class RelationshipGraphService {
                 }
             }
 
-            // 3. Similar category peers in nearby price bracket (weight 0.55)
+            // 3. Similar category peers (weight 0.55)
             List<Product> catPeers = byCategory.getOrDefault(p.category(), List.of());
             int catAdded = 0;
             for (int offset = 1; offset <= catPeers.size() && catAdded < 2; offset++) {
@@ -103,10 +115,19 @@ public class RelationshipGraphService {
             }
 
             edges.sort(Comparator.comparingDouble(WeightedEdge::weight).reversed());
-            built.put(p.id(), List.copyOf(edges));
+            List<WeightedEdge> immutableEdges = List.copyOf(edges);
+            built.put(p.id(), immutableEdges);
+
+            for (WeightedEdge e : immutableEdges) {
+                reverseBuilt.computeIfAbsent(e.targetProductId(), k -> new ArrayList<>())
+                        .add(new WeightedEdge(p.id(), e.weight(), e.relationType()));
+            }
         }
 
         this.adjacencyList = Collections.unmodifiableMap(built);
+        Map<Integer, List<WeightedEdge>> immutableReverse = new HashMap<>(reverseBuilt.size() * 2);
+        reverseBuilt.forEach((k, v) -> immutableReverse.put(k, List.copyOf(v)));
+        this.reverseAdjacencyList = Collections.unmodifiableMap(immutableReverse);
     }
 
     public List<WeightedEdge> getNeighbors(int productId) {
@@ -118,45 +139,58 @@ public class RelationshipGraphService {
     }
 
     /**
-     * Computes contextual graph affinity in [0.0, 1.0] for an exact-prefix candidate product
-     * relative to the user's recently interacted products (plus structural graph centrality).
+     * Precomputes a per-query map of 1-hop graph affinity scores for all products connected
+     * to the user's preferred products, turning per-candidate scoring into a single O(1) lookup.
      */
-    public double computeGraphContextScore(int candidateProductId, UserProfile profile) {
+    public Map<Integer, Double> precomputeUserGraphAffinities(UserProfile profile) {
+        if (profile == null) {
+            return Map.of();
+        }
+        List<Integer> userProductIds = profile.getPreferredProductIds();
+        if (userProductIds.isEmpty()) {
+            return Map.of();
+        }
+        Map<Integer, Double> affinityByProductId = new HashMap<>(userProductIds.size() * 8);
+        for (int userProdId : userProductIds) {
+            for (WeightedEdge out : getNeighbors(userProdId)) {
+                affinityByProductId.merge(out.targetProductId(), out.weight(), Math::max);
+            }
+            for (WeightedEdge in : reverseAdjacencyList.getOrDefault(userProdId, List.of())) {
+                affinityByProductId.merge(in.targetProductId(), in.weight(), Math::max);
+            }
+        }
+        return affinityByProductId;
+    }
+
+    /**
+     * O(1) graph context lookup using precomputed per-query user affinities.
+     */
+    public double getFastGraphContextScore(int candidateProductId, Map<Integer, Double> precomputedUserAffinities) {
         List<WeightedEdge> neighbors = getNeighbors(candidateProductId);
         if (neighbors.isEmpty()) {
             return 0.0;
         }
-        double maxConnection = 0.0;
-        if (profile != null) {
-            Set<Integer> userProductIds = new HashSet<>(profile.getPreferredProductIds());
-            for (WeightedEdge edge : neighbors) {
-                if (userProductIds.contains(edge.targetProductId())) {
-                    maxConnection = Math.max(maxConnection, edge.weight());
-                }
-            }
-            // Check incoming links from user's interacted products
-            for (int userProdId : userProductIds) {
-                for (WeightedEdge edge : getNeighbors(userProdId)) {
-                    if (edge.targetProductId() == candidateProductId) {
-                        maxConnection = Math.max(maxConnection, edge.weight());
-                    }
-                }
-            }
-        }
-        // Baseline structural connectivity bonus (modest, capped at 0.30) when user has no prior history
+        double userLink = precomputedUserAffinities.getOrDefault(candidateProductId, 0.0);
         double structuralBase = Math.min(0.30, neighbors.size() * 0.05);
-        return Math.min(1.0, Math.max(maxConnection, structuralBase));
+        return Math.min(1.0, Math.max(userLink, structuralBase));
     }
 
     /**
-     * Returns strictly separated related products derived from the top exact-prefix matches.
-     * Excludes products already present in exactSuggestions so the UI shows genuinely complementary items.
+     * Convenience single-candidate helper (retained for direct unit tests).
+     */
+    public double computeGraphContextScore(int candidateProductId, UserProfile profile) {
+        return getFastGraphContextScore(candidateProductId, precomputeUserGraphAffinities(profile));
+    }
+
+    /**
+     * Returns strictly separated related products derived from the top exact-prefix matches
+     * in O(1) per neighbor using precomputed canonicalTermIdByProductId.
      */
     public List<SearchCandidate> findRelatedProducts(List<SearchCandidate> exactSuggestions, int maxRelated) {
         if (exactSuggestions.isEmpty() || maxRelated <= 0) {
             return List.of();
         }
-        Set<Integer> exactProductIds = new HashSet<>();
+        Set<Integer> exactProductIds = new HashSet<>(exactSuggestions.size() * 2);
         for (SearchCandidate c : exactSuggestions) {
             exactProductIds.add(c.productId());
         }
@@ -177,38 +211,36 @@ public class RelationshipGraphService {
             }
         }
 
-        return bestEdgeByTarget.values().stream()
-                .sorted(Comparator.comparingDouble(WeightedEdge::weight).reversed())
-                .limit(maxRelated)
-                .map(edge -> {
-                    Product target = dataStore.getProduct(edge.targetProductId());
-                    if (target == null) {
-                        return null;
-                    }
-                    int canonicalTermId = dataStore.getDictionary().stream()
-                            .filter(t -> t.productId() == target.id() && t.type() == TermType.PRODUCT)
-                            .map(SearchTerm::id)
-                            .findFirst()
-                            .orElse(0);
-                    return new SearchCandidate(
-                            canonicalTermId,
-                            target.name(),
-                            target.name().toLowerCase(),
-                            target.id(),
-                            target.name(),
-                            target.brand(),
-                            target.category(),
-                            target.priceInr(),
-                            TermType.PRODUCT,
-                            SuggestionSource.RELATED_PRODUCT,
-                            round3(edge.weight()),
-                            null,
-                            "Related via product graph (" + edge.relationType().toLowerCase().replace('_', ' ') + ")",
-                            null
-                    );
-                })
-                .filter(c -> c != null)
-                .toList();
+        List<WeightedEdge> sortedEdges = new ArrayList<>(bestEdgeByTarget.values());
+        sortedEdges.sort(Comparator.comparingDouble(WeightedEdge::weight).reversed());
+
+        int count = Math.min(maxRelated, sortedEdges.size());
+        List<SearchCandidate> related = new ArrayList<>(count);
+        for (int i = 0; i < count; i++) {
+            WeightedEdge edge = sortedEdges.get(i);
+            Product target = dataStore.getProduct(edge.targetProductId());
+            if (target == null) {
+                continue;
+            }
+            int canonicalTermId = canonicalTermIdByProductId.getOrDefault(target.id(), 0);
+            related.add(new SearchCandidate(
+                    canonicalTermId,
+                    target.name(),
+                    target.name().toLowerCase(),
+                    target.id(),
+                    target.name(),
+                    target.brand(),
+                    target.category(),
+                    target.priceInr(),
+                    TermType.PRODUCT,
+                    SuggestionSource.RELATED_PRODUCT,
+                    round3(edge.weight()),
+                    null,
+                    "Related via product graph (" + edge.relationType().toLowerCase().replace('_', ' ') + ")",
+                    null
+            ));
+        }
+        return List.copyOf(related);
     }
 
     private static double round3(double v) {

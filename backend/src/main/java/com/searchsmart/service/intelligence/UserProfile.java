@@ -73,7 +73,6 @@ public final class UserProfile {
                 .computeIfAbsent(category.toLowerCase(), k -> new HashMap<>())
                 .computeIfAbsent(valueInr, k -> new ParameterPreference())
                 .recordTyped(now);
-        profileVersion.incrementAndGet();
     }
 
     public synchronized void recordParameterSelection(String category, int valueInr, Instant now) {

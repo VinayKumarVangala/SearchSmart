@@ -1,0 +1,15 @@
+{
+  "description": "Manually labelled synthetic ground-truth relevance evaluation set for SearchSmart. Used separately from latency benchmarks to compute Precision@5, Recall@5, MRR, and NDCG@5.",
+  "synthetic": true,
+  "seed": 20260412,
+  "queries": [
+    { "query": "wireless h", "userId": "demo-audio-lover", "relevantTargets": ["wireless headphones", "sony", "noise cancelling"] },
+    { "query": "best laptop", "userId": "demo-laptop-pro", "relevantTargets": ["best laptop under 80k", "best laptop for coding", "asus", "apple"] },
+    { "query": "sony", "userId": "demo-audio-lover", "relevantTargets": ["sony wh-1000xm5", "sony", "audio"] },
+    { "query": "skin", "userId": "demo-skincare-fan", "relevantTargets": ["skin care sunscreen spf 50", "minimalist", "vitamin c"] },
+    { "query": "hair", "userId": "demo-skincare-fan", "relevantTargets": ["hair serum frizz control", "hair fall control shampoo", "l'oreal"] },
+    { "query": "apple", "userId": "demo-laptop-pro", "relevantTargets": ["apple macbook", "apple"] },
+    { "query": "gaming", "userId": "demo-laptop-pro", "relevantTargets": ["gaming laptop rtx 4060", "asus", "laptop"] },
+    { "query": "best laptop under 8", "userId": "demo-laptop-pro", "relevantTargets": ["best laptop under 80k", "best laptop under 85k"] }
+  ]
+}

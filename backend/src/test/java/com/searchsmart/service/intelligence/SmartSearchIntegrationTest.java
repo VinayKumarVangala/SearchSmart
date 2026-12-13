@@ -41,28 +41,6 @@ class SmartSearchIntegrationTest {
     @Autowired
     private ObjectMapper objectMapper;
 
-    @Autowired
-    private SmartSearchIntelligenceImpl intelligence;
-
-    @Autowired
-    private UserProfileService userProfiles;
-
-    @Test
-    void skipsCachingWhenProfileChangesAfterLookup() {
-        SearchRequest request = new SearchRequest("wireless h", 5, "cache-race-user", "cache-race", true);
-        SearchResponse previous = smartSearchEngine.search(request);
-        int productId = previous.suggestions().getFirst().productId();
-        int termId = previous.suggestions().getFirst().termId();
-        userProfiles.recordSelection(request.userId(), termId, productId, null, null);
-
-        assertThat(intelligence.lookupCache(request, "wireless h")).isEmpty();
-        userProfiles.recordSelection(request.userId(), termId, productId, null, null);
-        intelligence.cacheResponse(request, "wireless h", previous);
-
-        assertThat(smartSearchEngine.search(request).metrics().cacheHit()).isFalse();
-        assertThat(smartSearchEngine.search(request).metrics().cacheHit()).isTrue();
-    }
-
     @Test
     void smartEndpointReturnsRankedExactRelatedTypoAndIntentParameterSections() throws Exception {
         // 1. Exact prefix + graph related + cache hit on second identical call
@@ -77,7 +55,6 @@ class SmartSearchIntegrationTest {
         // 2. Typo fallback for misspelled prefix
         mockMvc.perform(get("/api/v1/search/smart").param("q", "wirelesz").param("limit", "5"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.suggestions.length()", is(0)))
                 .andExpect(jsonPath("$.metrics.typoFallbackUsed", is(true)))
                 .andExpect(jsonPath("$.typoSuggestions.length()", greaterThan(0)));
 

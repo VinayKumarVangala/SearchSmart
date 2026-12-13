@@ -9,14 +9,12 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
- * Stateful incremental Trie traversal (Feature 14).
+ * Stateful incremental traversal over the Compressed Radix Trie (Feature 14).
  *
- * - As the user types additional characters (append), traversal continues from the
- *   current TrieNode rather than restarting from root.
- * - As the user presses Backspace (prefix shrink), nodes are popped from the traversal
- *   node stack in O(deleted chars).
- * - If text is pasted, replaced, or edited in the middle, traversal resets cleanly to root.
- * - Bounded LRU session eviction prevents unbounded memory growth.
+ * Tracks a stack of {@code (TrieNode, edgeOffset)} frames so:
+ * - Appending characters continues inside the current compressed edge or steps to a child in O(delta).
+ * - Pressing Backspace pops frames off the stack (or unwinds dead-end depth) in O(deleted chars).
+ * - Pasting/replacing unrelated text resets cleanly to root.
  */
 public final class IncrementalTrieNavigator {
 
@@ -36,19 +34,22 @@ public final class IncrementalTrieNavigator {
     ) {
     }
 
+    private record StackFrame(TrieNode node, int edgeOffset) {
+    }
+
     private static final class SessionState {
         String currentQuery = "";
-        final Deque<TrieNode> validNodeStack = new ArrayDeque<>();
+        final Deque<StackFrame> validStack = new ArrayDeque<>();
         int deadEndDepth = 0;
 
         SessionState(TrieNode root) {
-            validNodeStack.push(root);
+            validStack.push(new StackFrame(root, 0));
         }
 
         void reset(TrieNode root) {
             currentQuery = "";
-            validNodeStack.clear();
-            validNodeStack.push(root);
+            validStack.clear();
+            validStack.push(new StackFrame(root, 0));
             deadEndDepth = 0;
         }
     }
@@ -63,9 +64,6 @@ public final class IncrementalTrieNavigator {
         this.sessions = new LinkedHashMap<>(64, 0.75f, true);
     }
 
-    /**
-     * Navigates to the TrieNode for the given query using the session's node stack.
-     */
     public synchronized NavigationResult navigate(String sessionId, String rawQuery) {
         String normalized = TextNormalizer.normalizeQuery(rawQuery);
         if (normalized.isEmpty()) {
@@ -88,65 +86,70 @@ public final class IncrementalTrieNavigator {
 
         // Case 1: Identical query repeated
         if (normalized.equals(previous)) {
-            TrieNode current = state.deadEndDepth > 0 ? null : state.validNodeStack.peek();
+            TrieNode current = state.deadEndDepth > 0 ? null : state.validStack.peek().node();
             return new NavigationResult(current, 0, normalized.length(), true, TraversalMode.REUSED_EXACT);
         }
 
-        // Case 2: User appended characters to the previous query
+        // Case 2: Appended characters
         if (!previous.isEmpty() && normalized.startsWith(previous)) {
-            int steps = 0;
-            for (int i = previous.length(); i < normalized.length(); i++) {
-                steps++;
-                if (state.deadEndDepth > 0) {
-                    state.deadEndDepth++;
-                } else {
-                    TrieNode next = state.validNodeStack.peek().getChild(normalized.charAt(i));
-                    if (next == null) {
-                        state.deadEndDepth = 1;
-                    } else {
-                        state.validNodeStack.push(next);
-                    }
-                }
-            }
+            int steps = advanceChars(state, normalized, previous.length(), normalized.length());
             state.currentQuery = normalized;
-            TrieNode resultNode = state.deadEndDepth > 0 ? null : state.validNodeStack.peek();
+            TrieNode resultNode = state.deadEndDepth > 0 ? null : state.validStack.peek().node();
             return new NavigationResult(resultNode, steps, previous.length(), true, TraversalMode.APPENDED);
         }
 
-        // Case 3: User backspaced from the previous query
+        // Case 3: Backspaced characters
         if (!previous.isEmpty() && previous.startsWith(normalized)) {
             int charsRemoved = previous.length() - normalized.length();
             for (int i = 0; i < charsRemoved; i++) {
                 if (state.deadEndDepth > 0) {
                     state.deadEndDepth--;
-                } else if (state.validNodeStack.size() > 1) {
-                    state.validNodeStack.pop();
+                } else if (state.validStack.size() > 1) {
+                    state.validStack.pop();
                 }
             }
             state.currentQuery = normalized;
-            TrieNode resultNode = state.deadEndDepth > 0 ? null : state.validNodeStack.peek();
+            TrieNode resultNode = state.deadEndDepth > 0 ? null : state.validStack.peek().node();
             return new NavigationResult(resultNode, charsRemoved, normalized.length(), true, TraversalMode.BACKSPACED);
         }
 
-        // Case 4: Pasted, replaced, or non-prefix edit -> reset cleanly to root
+        // Case 4: Pasted / replaced / non-prefix edit -> reset to root
         state.reset(trieIndex.getRoot());
+        int steps = advanceChars(state, normalized, 0, normalized.length());
+        state.currentQuery = normalized;
+        TrieNode resultNode = state.deadEndDepth > 0 ? null : state.validStack.peek().node();
+        return new NavigationResult(resultNode, steps, 0, false, TraversalMode.RESET_ROOT);
+    }
+
+    private int advanceChars(SessionState state, String query, int fromIdx, int toIdx) {
         int steps = 0;
-        for (int i = 0; i < normalized.length(); i++) {
+        TrieNode root = trieIndex.getRoot();
+        for (int i = fromIdx; i < toIdx; i++) {
             steps++;
             if (state.deadEndDepth > 0) {
                 state.deadEndDepth++;
+                continue;
+            }
+            char ch = query.charAt(i);
+            StackFrame top = state.validStack.peek();
+            TrieNode node = top.node();
+            String edge = node.getEdgeLabel();
+            if (node != root && top.edgeOffset() < edge.length()) {
+                if (edge.charAt(top.edgeOffset()) == ch) {
+                    state.validStack.push(new StackFrame(node, top.edgeOffset() + 1));
+                } else {
+                    state.deadEndDepth = 1;
+                }
             } else {
-                TrieNode next = state.validNodeStack.peek().getChild(normalized.charAt(i));
+                TrieNode next = node.getChild(ch);
                 if (next == null) {
                     state.deadEndDepth = 1;
                 } else {
-                    state.validNodeStack.push(next);
+                    state.validStack.push(new StackFrame(next, 1));
                 }
             }
         }
-        state.currentQuery = normalized;
-        TrieNode resultNode = state.deadEndDepth > 0 ? null : state.validNodeStack.peek();
-        return new NavigationResult(resultNode, steps, 0, false, TraversalMode.RESET_ROOT);
+        return steps;
     }
 
     public synchronized void resetSession(String sessionId) {
@@ -160,16 +163,10 @@ public final class IncrementalTrieNavigator {
     }
 
     private NavigationResult traverseFreshFromRoot(String normalized) {
-        TrieNode current = trieIndex.getRoot();
-        int steps = 0;
-        for (int i = 0; i < normalized.length(); i++) {
-            steps++;
-            current = current.getChild(normalized.charAt(i));
-            if (current == null) {
-                return new NavigationResult(null, steps, 0, false, TraversalMode.RESET_ROOT);
-            }
-        }
-        return new NavigationResult(current, steps, 0, false, TraversalMode.RESET_ROOT);
+        SessionState temp = new SessionState(trieIndex.getRoot());
+        int steps = advanceChars(temp, normalized, 0, normalized.length());
+        TrieNode node = temp.deadEndDepth > 0 ? null : temp.validStack.peek().node();
+        return new NavigationResult(node, steps, 0, false, TraversalMode.RESET_ROOT);
     }
 
     private void evictIfNeeded() {

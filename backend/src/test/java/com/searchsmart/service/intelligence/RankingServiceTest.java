@@ -28,7 +28,7 @@ class RankingServiceTest {
         profiles.seedSyntheticDemoUsers();
         RelationshipGraphService graph = new RelationshipGraphService(dataStore);
         graph.buildGraphOnce();
-        RankingService ranking = new RankingService(dataStore, stats, profiles, graph, props);
+        RankingService ranking = new RankingService(dataStore, stats, graph, props);
 
         List<SearchTerm> mixedCandidates = new ArrayList<>(
                 dataStore.getTrieIndex().findExactPrefixCandidates("wireless").matchedTermIds()

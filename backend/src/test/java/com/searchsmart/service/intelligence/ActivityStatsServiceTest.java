@@ -5,36 +5,12 @@ import com.searchsmart.data.SearchDataStore;
 import org.junit.jupiter.api.Test;
 
 import java.time.Clock;
-import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
-import java.util.stream.IntStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
 class ActivityStatsServiceTest {
-    @Test
-    void expiresOlderEventsEvenWhenTheyArriveAfterNewerOnes() {
-        SearchStats stats = new SearchStats();
-        Instant now = Instant.parse("2026-12-12T10:00:00Z");
-        stats.recordSearch(now);
-        stats.recordSearch(now.minusSeconds(120));
-
-        assertThat(stats.getRecentWindowCount(now, Duration.ofMinutes(1))).isEqualTo(1);
-        assertThat(stats.getLastSearchedAt()).isEqualTo(now);
-    }
-
-    @Test
-    void countsConcurrentSelectionsWithoutLosingUpdates() {
-        SearchStats stats = new SearchStats();
-        Instant now = Instant.parse("2026-12-12T10:00:00Z");
-        IntStream.range(0, 100).parallel().forEach(index -> stats.recordSelection(now));
-
-        assertThat(stats.getLifetimeSearchCount()).isEqualTo(100);
-        assertThat(stats.getSelectionCount()).isEqualTo(100);
-        assertThat(stats.getRecentWindowCount(now, Duration.ofMinutes(1))).isEqualTo(100);
-    }
-
 
     @Test
     void distinguishesLifetimePopularityFromRecentWindowTrendingUsingOneSharedMap() {

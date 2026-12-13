@@ -80,7 +80,7 @@ public class SearchDataStore {
 
         TrieIndex trie = new TrieIndex();
         long trieStart = System.nanoTime();
-        trie.buildFromDictionary(dataset.dictionary());
+        trie.buildFromDictionary(dataset.dictionary(), tMap);
         long trieEnd = System.nanoTime();
 
         this.products = dataset.products();

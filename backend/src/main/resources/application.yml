@@ -17,7 +17,7 @@ management:
 searchsmart:
   dataset:
     seed: 20260412
-    target-unique-terms: 12000
+    target-unique-terms: 100000
     export-snapshot-on-startup: false
   search:
     default-limit: 8
@@ -33,7 +33,7 @@ searchsmart:
     max-entries: 1000
     ttl-seconds: 300
   typo:
-    trigger-threshold: 3
+    trigger-threshold: 1
     max-edit-distance: 2
     max-suggestions: 5
   trending:

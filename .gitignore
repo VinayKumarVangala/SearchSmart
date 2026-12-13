@@ -11,6 +11,7 @@ frontend/node_modules/
 frontend/dist/
 frontend/.vite/
 frontend/coverage/
+*.tsbuildinfo
 npm-debug.log*
 
 # IDE & OS

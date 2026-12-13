@@ -122,9 +122,9 @@ public final class SmartSearchEngine implements SearchEngine {
                     dataStore.getIncrementalTrieNavigator().navigate(request.sessionId(), normalizedQuery);
             incrementalHit = nav.incrementalReused();
             charsReused = nav.charsReused();
-            trieResult = dataStore.getTrieIndex().collectFromNode(nav.node(), nav.prefixStepsVisited());
+            trieResult = dataStore.getTrieIndex().collectBoundedFromNode(nav.node(), nav.prefixStepsVisited());
         } else {
-            trieResult = dataStore.getTrieIndex().findExactPrefixCandidates(normalizedQuery);
+            trieResult = dataStore.getTrieIndex().findBoundedTopCandidates(normalizedQuery);
         }
         List<SearchTerm> exactTerms = resolveTerms(trieResult.matchedTermIds());
         long retrievalEnd = System.nanoTime();
@@ -149,7 +149,7 @@ public final class SmartSearchEngine implements SearchEngine {
                 totalEnd - totalStart,
                 retrievalEnd - retrievalStart,
                 intelligenceEnd - intelligenceStart,
-                exactTerms.size(),
+                trieResult.totalSubtreeMatches(),
                 outcome.rankedExactSuggestions().size(),
                 0,
                 trieResult.trieNodesVisited(),

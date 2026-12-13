@@ -2,7 +2,8 @@ package com.searchsmart.service.intelligence;
 
 import java.time.Duration;
 import java.time.Instant;
-import java.util.PriorityQueue;
+import java.util.ArrayDeque;
+import java.util.Deque;
 
 /**
  * Shared thread-safe activity record for one canonical SearchTerm ID.
@@ -16,16 +17,18 @@ public final class SearchStats {
     private long lifetimeSearchCount;
     private long selectionCount;
     private Instant lastSearchedAt;
-    private final PriorityQueue<Instant> recentTimestamps = new PriorityQueue<>();
+    private final Deque<Instant> recentTimestamps = new ArrayDeque<>();
 
     public synchronized void recordSearch(Instant now) {
         lifetimeSearchCount++;
+        lastSearchedAt = now;
         appendRecent(now);
     }
 
     public synchronized void recordSelection(Instant now) {
         lifetimeSearchCount++;
         selectionCount++;
+        lastSearchedAt = now;
         appendRecent(now);
     }
 
@@ -56,19 +59,16 @@ public final class SearchStats {
      */
     public synchronized long getRecentWindowCount(Instant now, Duration window) {
         Instant cutoff = now.minus(window);
-        while (!recentTimestamps.isEmpty() && recentTimestamps.peek().isBefore(cutoff)) {
-            recentTimestamps.poll();
+        while (!recentTimestamps.isEmpty() && recentTimestamps.peekFirst().isBefore(cutoff)) {
+            recentTimestamps.pollFirst();
         }
         return recentTimestamps.size();
     }
 
     private void appendRecent(Instant timestamp) {
-        if (lastSearchedAt == null || timestamp.isAfter(lastSearchedAt)) {
-            lastSearchedAt = timestamp;
+        if (recentTimestamps.size() >= MAX_RECENT_EVENTS) {
+            recentTimestamps.pollFirst();
         }
-        recentTimestamps.add(timestamp);
-        if (recentTimestamps.size() > MAX_RECENT_EVENTS) {
-            recentTimestamps.poll();
-        }
+        recentTimestamps.addLast(timestamp);
     }
 }

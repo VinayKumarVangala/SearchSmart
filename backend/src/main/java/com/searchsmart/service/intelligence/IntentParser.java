@@ -47,10 +47,27 @@ public class IntentParser {
             Map.entry("skin", "Skin Care"),
             Map.entry("sunscreen", "Skin Care"),
             Map.entry("fryer", "Home Appliances"),
+            Map.entry("fridge", "Home Appliances"),
+            Map.entry("refrigerator", "Home Appliances"),
+            Map.entry("washer", "Home Appliances"),
+            Map.entry("ac", "Home Appliances"),
+            Map.entry("microwave", "Home Appliances"),
             Map.entry("purifier", "Home Appliances"),
             Map.entry("appliance", "Home Appliances"),
+            Map.entry("tv", "Televisions"),
+            Map.entry("television", "Televisions"),
+            Map.entry("camera", "Cameras"),
+            Map.entry("dslr", "Cameras"),
+            Map.entry("shoes", "Footwear"),
+            Map.entry("sneakers", "Footwear"),
             Map.entry("watch", "Wearables"),
             Map.entry("smartwatch", "Wearables"),
+            Map.entry("sofa", "Furniture & Decor"),
+            Map.entry("mattress", "Furniture & Decor"),
+            Map.entry("guitar", "Musical Instruments"),
+            Map.entry("helmet", "Automotive"),
+            Map.entry("suitcase", "Travel & Luggage"),
+            Map.entry("perfume", "Personal Care"),
             Map.entry("mouse", "Accessories"),
             Map.entry("keyboard", "Accessories"),
             Map.entry("ssd", "Accessories")
@@ -58,6 +75,18 @@ public class IntentParser {
 
     public Optional<SearchIntent> parse(String normalizedQuery) {
         if (normalizedQuery == null || normalizedQuery.isBlank()) {
+            return Optional.empty();
+        }
+        // Fast O(L) guard: skip regex entirely when query has no digits
+        boolean hasDigit = false;
+        for (int i = 0; i < normalizedQuery.length(); i++) {
+            char ch = normalizedQuery.charAt(i);
+            if (ch >= '0' && ch <= '9') {
+                hasDigit = true;
+                break;
+            }
+        }
+        if (!hasDigit) {
             return Optional.empty();
         }
         String trimmed = normalizedQuery.trim();

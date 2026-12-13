@@ -20,31 +20,39 @@ import java.util.PriorityQueue;
 /**
  * Exact-prefix ranking and bounded Top-K PriorityQueue selector.
  *
- * Formula (configurable tuning weights, NOT probabilities):
- *   score = wPrefix * prefixRelevance + wGraph * graphContext
- *         + wHistory * userPreference + wFrequency * globalPopularity + 0.05 * trendingBoost
- *
- * Hard invariant: exact-prefix eligibility is strictly enforced — non-matching items can never enter.
+ * Performance design:
+ * - Snapshots user profile counts and 1-hop graph affinities ONCE per query (zero per-candidate locks).
+ * - Deduplicates by productId using lightweight scored tuples.
+ * - Formats ScoreBreakdown & human-readable explanation strings ONLY for the final Top-K winners.
  */
 @Service
 public class RankingService {
 
+    private record ScoredEntry(
+            SearchTerm term,
+            Product product,
+            double prefixRel,
+            double graphCtx,
+            double userPref,
+            double globalPop,
+            double trending,
+            double totalScore
+    ) {
+    }
+
     private final SearchDataStore dataStore;
     private final ActivityStatsService activityStatsService;
-    private final UserProfileService userProfileService;
     private final RelationshipGraphService relationshipGraphService;
     private final SearchSmartProperties properties;
 
     public RankingService(
             SearchDataStore dataStore,
             ActivityStatsService activityStatsService,
-            UserProfileService userProfileService,
             RelationshipGraphService relationshipGraphService,
             SearchSmartProperties properties
     ) {
         this.dataStore = dataStore;
         this.activityStatsService = activityStatsService;
-        this.userProfileService = userProfileService;
         this.relationshipGraphService = relationshipGraphService;
         this.properties = properties;
     }
@@ -64,10 +72,17 @@ public class RankingService {
         double wHistory = properties.getRanking().getHistoryWeight();
         double wFreq = properties.getRanking().getFrequencyWeight();
 
-        // Deduplicate by canonical productId, retaining the highest-scoring exact-prefix term per product
-        Map<Integer, SearchCandidate> bestByProductId = new HashMap<>();
+        // Snapshot user preferences and graph affinities ONCE per query (no per-candidate locking)
+        Map<Integer, Double> graphAffinities = relationshipGraphService.precomputeUserGraphAffinities(profile);
+        Map<Integer, Integer> userProductCounts = profile != null ? profile.getProductCountsSnapshot() : Map.of();
+        Map<String, Integer> userBrandCounts = profile != null ? profile.getBrandCountsSnapshot() : Map.of();
+        Map<String, Integer> userCategoryCounts = profile != null ? profile.getCategoryCountsSnapshot() : Map.of();
 
-        for (SearchTerm term : exactCandidates) {
+        // Deduplicate by canonical productId, retaining the highest-scoring exact-prefix term per product
+        Map<Integer, ScoredEntry> bestByProductId = new HashMap<>(Math.min(exactCandidates.size() * 2, 1024));
+
+        for (int i = 0; i < exactCandidates.size(); i++) {
+            SearchTerm term = exactCandidates.get(i);
             // Hard exact-prefix eligibility guard
             if (!term.normalizedText().startsWith(normalizedQuery)) {
                 continue;
@@ -78,8 +93,8 @@ public class RankingService {
             }
 
             double prefixRel = computePrefixRelevance(normalizedQuery, term.normalizedText());
-            double graphCtx = relationshipGraphService.computeGraphContextScore(product.id(), profile);
-            double userPref = userProfileService.computeUserPreferenceScore(profile, product);
+            double graphCtx = relationshipGraphService.getFastGraphContextScore(product.id(), graphAffinities);
+            double userPref = computeFastUserPref(product, userProductCounts, userBrandCounts, userCategoryCounts);
             double globalPop = activityStatsService.getNormalizedPopularity(term.id());
             double trending = activityStatsService.getNormalizedTrending(term.id());
 
@@ -89,58 +104,82 @@ public class RankingService {
                     + (wFreq * globalPop)
                     + (0.05 * trending);
 
-            ScoreBreakdown breakdown = new ScoreBreakdown(
-                    round3(prefixRel),
-                    round3(graphCtx),
-                    round3(userPref),
-                    round3(globalPop),
-                    round3(trending),
-                    round3(total)
-            );
-
-            String explanation = buildExplanation(product, breakdown, profile);
-
-            SearchCandidate candidate = new SearchCandidate(
-                    term.id(),
-                    term.text(),
-                    term.normalizedText(),
-                    product.id(),
-                    product.name(),
-                    product.brand(),
-                    product.category(),
-                    product.priceInr(),
-                    term.type(),
-                    SuggestionSource.EXACT_PREFIX_SMART,
-                    round3(total),
-                    breakdown,
-                    explanation,
-                    null
-            );
-
-            bestByProductId.merge(product.id(), candidate, (existing, challenger) ->
-                    challenger.score() > existing.score() ? challenger : existing
-            );
+            ScoredEntry existing = bestByProductId.get(product.id());
+            if (existing == null || total > existing.totalScore()) {
+                bestByProductId.put(product.id(), new ScoredEntry(
+                        term, product, prefixRel, graphCtx, userPref, globalPop, trending, total
+                ));
+            }
         }
 
         // Bounded min-heap PriorityQueue for Top-K selection (Feature 4)
-        Comparator<SearchCandidate> minHeapComparator = Comparator
-                .comparingDouble(SearchCandidate::score)
-                .thenComparing(SearchCandidate::normalizedText, Comparator.reverseOrder());
+        Comparator<ScoredEntry> minHeapComparator = Comparator
+                .comparingDouble(ScoredEntry::totalScore)
+                .thenComparing(e -> e.term().normalizedText(), Comparator.reverseOrder());
 
-        PriorityQueue<SearchCandidate> topKHeap = new PriorityQueue<>(limit + 1, minHeapComparator);
-        for (SearchCandidate candidate : bestByProductId.values()) {
-            topKHeap.offer(candidate);
+        PriorityQueue<ScoredEntry> topKHeap = new PriorityQueue<>(limit + 1, minHeapComparator);
+        for (ScoredEntry entry : bestByProductId.values()) {
+            topKHeap.offer(entry);
             if (topKHeap.size() > limit) {
                 topKHeap.poll();
             }
         }
 
-        List<SearchCandidate> ranked = new ArrayList<>(topKHeap.size());
+        // Materialize DTOs and formatted explanations ONLY for the Top-K winners
+        List<ScoredEntry> winners = new ArrayList<>(topKHeap.size());
         while (!topKHeap.isEmpty()) {
-            ranked.add(topKHeap.poll());
+            winners.add(topKHeap.poll());
         }
-        Collections.reverse(ranked);
+        Collections.reverse(winners);
+
+        List<SearchCandidate> ranked = new ArrayList<>(winners.size());
+        for (ScoredEntry e : winners) {
+            ScoreBreakdown breakdown = new ScoreBreakdown(
+                    round3(e.prefixRel()),
+                    round3(e.graphCtx()),
+                    round3(e.userPref()),
+                    round3(e.globalPop()),
+                    round3(e.trending()),
+                    round3(e.totalScore())
+            );
+            String explanation = buildExplanation(e.product(), breakdown, profile);
+            ranked.add(new SearchCandidate(
+                    e.term().id(),
+                    e.term().text(),
+                    e.term().normalizedText(),
+                    e.product().id(),
+                    e.product().name(),
+                    e.product().brand(),
+                    e.product().category(),
+                    e.product().priceInr(),
+                    e.term().type(),
+                    SuggestionSource.EXACT_PREFIX_SMART,
+                    round3(e.totalScore()),
+                    breakdown,
+                    explanation,
+                    null
+            ));
+        }
         return List.copyOf(ranked);
+    }
+
+    private static double computeFastUserPref(
+            Product product,
+            Map<Integer, Integer> productCounts,
+            Map<String, Integer> brandCounts,
+            Map<String, Integer> categoryCounts
+    ) {
+        if (productCounts.isEmpty() && brandCounts.isEmpty() && categoryCounts.isEmpty()) {
+            return 0.0;
+        }
+        int prodHits = productCounts.getOrDefault(product.id(), 0);
+        int brandHits = brandCounts.getOrDefault(product.brand(), 0);
+        int catHits = categoryCounts.getOrDefault(product.category(), 0);
+        if (prodHits == 0 && brandHits == 0 && catHits == 0) {
+            return 0.0;
+        }
+        double raw = (prodHits * 0.50) + (brandHits * 0.30) + (catHits * 0.15);
+        return Math.min(1.0, raw / 2.0);
     }
 
     private static double computePrefixRelevance(String normalizedQuery, String normalizedTerm) {

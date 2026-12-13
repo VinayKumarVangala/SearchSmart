@@ -1,0 +1,5 @@
+# Prompt 1 — Karthik
+
+Work only on the files listed as Karthik-owned in `SearchSmart_Karthik_Package.zip` and follow `Member1_Karthik_Instructions.md`. Inspect the existing repository first. Create branch `feature/karthik-search-foundation` from the latest `main`. Preserve unrelated files and never delete or overwrite Rahul/Vinay work.
+
+Implement the shared Java/Spring Boot foundation: canonical models and DTO contracts, deterministic 10,000+ unique searchable terms, one application-scoped shared data store, naive linear prefix engine, Trie exact-prefix engine, phrase/product/brand/category indexing, incremental Trie traversal, base API contracts and foundation tests. Build dictionary and Trie once at startup. Ensure the naive engine does not use Trie/cache/ranking. Verify exact-prefix candidate equivalence between linear and Trie before ranking. Document every change in your own and central changelogs. Commit each logical segment with descriptive messages. Run tests and report actual outcomes. Push and create a PR only if credentials/remotes permit; never claim an action that did not happen.
