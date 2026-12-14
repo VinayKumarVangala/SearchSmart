@@ -16,23 +16,34 @@ public class BenchmarkController {
 
     private final BenchmarkRunner benchmarkRunner;
 
-    public BenchmarkController(BenchmarkRunner benchmarkRunner) {
+    private final BenchmarkJobs jobs;
+
+    public BenchmarkController(BenchmarkRunner benchmarkRunner, BenchmarkJobs jobs) {
         this.benchmarkRunner = benchmarkRunner;
+        this.jobs = jobs;
     }
 
     @GetMapping("/latest")
     public BenchmarkRunner.FullBenchmarkReport latest() {
-        return benchmarkRunner.getOrComputeDefaultReport();
+        return jobs.latest();
     }
 
     @PostMapping("/run")
     public BenchmarkRunner.FullBenchmarkReport runBenchmarks(
             @RequestParam(defaultValue = "true") boolean include100k
     ) {
-        int[] sizes = include100k
-                ? new int[]{1000, 5000, 10000, 25000, 50000, 100000}
-                : new int[]{1000, 5000, 10000, 25000, 50000};
-        return benchmarkRunner.runFullSuite(sizes, 5, 12);
+        return jobs.runBlocking(include100k);
+    }
+
+    @PostMapping("/jobs")
+    @org.springframework.web.bind.annotation.ResponseStatus(org.springframework.http.HttpStatus.ACCEPTED)
+    public BenchmarkJobs.Status start() {
+        return jobs.start();
+    }
+
+    @GetMapping("/jobs/current")
+    public BenchmarkJobs.Status status() {
+        return jobs.current();
     }
 
     @GetMapping("/relevance")

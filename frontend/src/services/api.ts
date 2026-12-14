@@ -9,6 +9,12 @@ import type {
   UserProfileSummary,
 } from '../types/search';
 
+interface BenchmarkStatus {
+  state: 'IDLE' | 'RUNNING' | 'COMPLETE' | 'FAILED';
+  stage: string;
+  report: FullBenchmarkReport | null;
+}
+
 const API_BASE = '/api/v1';
 
 async function fetchJson<T>(url: string, init?: RequestInit): Promise<T> {
@@ -94,6 +100,14 @@ export const searchApi = {
 
   getLatestBenchmarks(signal?: AbortSignal): Promise<FullBenchmarkReport> {
     return fetchJson<FullBenchmarkReport>(`${API_BASE}/benchmarks/latest`, { signal });
+  },
+
+  startBenchmark(): Promise<BenchmarkStatus> {
+    return fetchJson(`${API_BASE}/benchmarks/jobs`, { method: 'POST', signal: AbortSignal.timeout(30000) });
+  },
+
+  getBenchmarkStatus(): Promise<BenchmarkStatus> {
+    return fetchJson(`${API_BASE}/benchmarks/jobs/current`, { signal: AbortSignal.timeout(15000) });
   },
 
   runBenchmarks(include100k = false): Promise<FullBenchmarkReport> {

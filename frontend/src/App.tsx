@@ -67,6 +67,8 @@ export const App: React.FC = () => {
   const [metricsSnapshot, setMetricsSnapshot] = useState<MetricsSnapshot | null>(null);
   const [userProfile, setUserProfile] = useState<UserProfileSummary | null>(null);
   const [benchmarkReport, setBenchmarkReport] = useState<FullBenchmarkReport | null>(null);
+  const [benchmarkProgress, setBenchmarkProgress] = useState("");
+  const [benchmarkError, setBenchmarkError] = useState("");
   const [benchmarkRunning, setBenchmarkRunning] = useState<boolean>(false);
   const [selectionToast, setSelectionToast] = useState<string | null>(null);
 
@@ -266,11 +268,24 @@ export const App: React.FC = () => {
 
   const handleRunBenchmark = async () => {
     setBenchmarkRunning(true);
+    setBenchmarkError('');
+    setBenchmarkProgress('Starting full suite…');
     try {
-      const report = await searchApi.runBenchmarks(true);
-      setBenchmarkReport(report);
-    } catch {
-      // Ignore
+      let status = await searchApi.startBenchmark();
+      while (status.state === 'RUNNING') {
+        setBenchmarkProgress(status.stage);
+        await new Promise<void>((resolve) => window.setTimeout(resolve, 2000));
+        status = await searchApi.getBenchmarkStatus();
+      }
+      if (status.state !== 'COMPLETE' || !status.report) {
+        throw new Error(status.state === 'FAILED' ? status.stage : 'The benchmark stopped before returning results.');
+      }
+      setBenchmarkReport(status.report);
+      setBenchmarkProgress(status.stage);
+    } catch (error) {
+      setBenchmarkProgress('');
+      setBenchmarkError(error instanceof Error && !error.message.startsWith('API ')
+        ? error.message : 'Could not retrieve benchmark status. Try Run Suite again.');
     } finally {
       setBenchmarkRunning(false);
     }
@@ -575,6 +590,8 @@ export const App: React.FC = () => {
             snapshot={metricsSnapshot}
             benchmarkReport={benchmarkReport}
             benchmarkRunning={benchmarkRunning}
+            benchmarkProgress={benchmarkProgress}
+            benchmarkError={benchmarkError}
             userProfile={userProfile}
             rawKeystrokes={rawKeystrokes}
             debouncedRequests={debouncedRequests}

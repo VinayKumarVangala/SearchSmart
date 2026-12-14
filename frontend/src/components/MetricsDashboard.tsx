@@ -20,6 +20,8 @@ interface MetricsDashboardProps {
   snapshot: MetricsSnapshot | null;
   benchmarkReport: FullBenchmarkReport | null;
   benchmarkRunning: boolean;
+  benchmarkProgress: string;
+  benchmarkError: string;
   userProfile: UserProfileSummary | null;
   rawKeystrokes: number;
   debouncedRequests: number;
@@ -31,6 +33,8 @@ export const MetricsDashboard: React.FC<MetricsDashboardProps> = ({
   snapshot,
   benchmarkReport,
   benchmarkRunning,
+  benchmarkProgress,
+  benchmarkError,
   userProfile,
   rawKeystrokes,
   debouncedRequests,
@@ -307,6 +311,8 @@ export const MetricsDashboard: React.FC<MetricsDashboardProps> = ({
                 <Play size={12} /> {benchmarkRunning ? 'Running…' : 'Run Suite'}
               </button>
             </div>
+            {benchmarkProgress && <p role="status">{benchmarkProgress}</p>}
+            {benchmarkError && <p role="alert">{benchmarkError}</p>}
             {benchmarkReport ? (
               <>
                 <div className="env-strip">
@@ -335,7 +341,7 @@ export const MetricsDashboard: React.FC<MetricsDashboardProps> = ({
                 </table>
               </>
             ) : (
-              <p className="muted-sm">Click "Run Suite" to benchmark scaling across 4k–50k+ terms.</p>
+              !benchmarkRunning && !benchmarkError && <p className="muted-sm">Run the full suite across 1,000–100,000 terms.</p>
             )}
           </div>
 

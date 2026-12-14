@@ -174,6 +174,11 @@ public class BenchmarkRunner {
     }
 
     public FullBenchmarkReport runFullSuite(int[] datasetSizes, int warmupRounds, int measuredRounds) {
+        return runFullSuite(datasetSizes, warmupRounds, measuredRounds, stage -> {}, false);
+    }
+
+    FullBenchmarkReport runFullSuite(int[] datasetSizes, int warmupRounds, int measuredRounds,
+                                     java.util.function.Consumer<String> progress, boolean reuseLiveIndex) {
         long seed = properties.getDataset().getSeed();
         EnvironmentMetadata env = new EnvironmentMetadata(
                 System.getProperty("java.version"),
@@ -188,10 +193,20 @@ public class BenchmarkRunner {
 
         List<ScalingRow> scalingRows = new ArrayList<>();
         for (int size : datasetSizes) {
-            scalingRows.add(benchmarkRetrievalAtSize(seed, size, warmupRounds, measuredRounds));
+            progress.accept("Retrieval · " + size + " terms");
+            var summary = liveDataStore.getCatalogSummary();
+            if (reuseLiveIndex && summary.seed() == seed && summary.uniqueTermCount() == size) {
+                scalingRows.add(measureRetrieval(size, warmupRounds, measuredRounds,
+                        liveDataStore.getDictionary(), liveDataStore.getTrieIndex(),
+                        summary.dictionaryBuildTimeNanos(), summary.trieBuildTimeNanos()));
+            } else {
+                scalingRows.add(benchmarkRetrievalAtSize(seed, size, warmupRounds, measuredRounds));
+            }
         }
 
+        progress.accept("End-to-end latency");
         List<EndToEndRow> endToEndRows = benchmarkEndToEnd(warmupRounds, measuredRounds);
+        progress.accept("Recommendation quality");
         RelevanceReport relevance = evaluateRelevance();
 
         FullBenchmarkReport report = new FullBenchmarkReport(
@@ -221,6 +236,13 @@ public class BenchmarkRunner {
         trie.buildFromDictionary(dict);
         long trieBuildNanos = System.nanoTime() - trieStart;
 
+        return measureRetrieval(targetUniqueTerms, warmupRounds, measuredRounds, dict, trie,
+                dictBuildNanos, trieBuildNanos);
+    }
+
+    private ScalingRow measureRetrieval(int targetUniqueTerms, int warmupRounds, int measuredRounds,
+                                        List<SearchTerm> dict, TrieIndex trie,
+                                        long dictBuildNanos, long trieBuildNanos) {
         List<String> normalizedQueries = BENCHMARK_QUERIES.stream()
                 .map(TextNormalizer::normalizeQuery)
                 .toList();
