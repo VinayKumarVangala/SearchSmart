@@ -12,6 +12,7 @@ import com.searchsmart.dto.SearchResponse;
 import com.searchsmart.engine.LinearSearchEngine;
 import com.searchsmart.engine.SmartSearchEngine;
 import com.searchsmart.index.TrieIndex;
+import com.searchsmart.metrics.MetricsCollector;
 import com.searchsmart.model.SearchTerm;
 import org.springframework.stereotype.Service;
 
@@ -205,9 +206,11 @@ public class BenchmarkRunner {
         }
 
         progress.accept("End-to-end latency");
-        List<EndToEndRow> endToEndRows = benchmarkEndToEnd(warmupRounds, measuredRounds);
+        List<EndToEndRow> endToEndRows = MetricsCollector.supplyWithoutRecording(
+                () -> benchmarkEndToEnd(warmupRounds, measuredRounds)
+        );
         progress.accept("Recommendation quality");
-        RelevanceReport relevance = evaluateRelevance();
+        RelevanceReport relevance = MetricsCollector.supplyWithoutRecording(this::evaluateRelevance);
 
         FullBenchmarkReport report = new FullBenchmarkReport(
                 env,

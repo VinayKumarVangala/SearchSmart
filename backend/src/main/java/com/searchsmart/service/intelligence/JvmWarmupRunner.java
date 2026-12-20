@@ -33,39 +33,37 @@ public class JvmWarmupRunner {
     private final LinearSearchEngine linearSearchEngine;
     private final SmartSearchEngine smartSearchEngine;
     private final LruSearchCache lruSearchCache;
-    private final MetricsCollector metricsCollector;
 
     public JvmWarmupRunner(
             LinearSearchEngine linearSearchEngine,
             SmartSearchEngine smartSearchEngine,
-            LruSearchCache lruSearchCache,
-            MetricsCollector metricsCollector
+            LruSearchCache lruSearchCache
     ) {
         this.linearSearchEngine = linearSearchEngine;
         this.smartSearchEngine = smartSearchEngine;
         this.lruSearchCache = lruSearchCache;
-        this.metricsCollector = metricsCollector;
     }
 
     @EventListener(ApplicationReadyEvent.class)
     public void warmUpBothEnginesEqually() {
         long start = System.nanoTime();
         String[] warmupUsers = {"anonymous", "demo-laptop-pro", "demo-audio-lover"};
-        for (int round = 0; round < 60; round++) {
-            String user = warmupUsers[round % warmupUsers.length];
-            String session = "warmup-sess-" + (round % 4);
-            lruSearchCache.clear();
-            for (String q : WARMUP_QUERIES) {
-                linearSearchEngine.search(new SearchRequest(q, 6, user, null, false));
-                smartSearchEngine.search(new SearchRequest(q, 6, user, session, true));
-                // Exercise cache-hit branch on second call too
-                smartSearchEngine.search(new SearchRequest(q, 6, user, session, true));
+        // Suppress live metrics recording during warmup so warmup never pollutes or resets live user counters
+        MetricsCollector.runWithoutRecording(() -> {
+            for (int round = 0; round < 25; round++) {
+                String user = warmupUsers[round % warmupUsers.length];
+                String session = "warmup-sess-" + (round % 4);
+                lruSearchCache.clear();
+                for (String q : WARMUP_QUERIES) {
+                    linearSearchEngine.search(new SearchRequest(q, 6, user, null, false));
+                    smartSearchEngine.search(new SearchRequest(q, 6, user, session, true));
+                    // Exercise cache-hit branch on second call too
+                    smartSearchEngine.search(new SearchRequest(q, 6, user, session, true));
+                }
             }
-        }
-        // Reset cache and live metrics so user sees 100% genuine empty-cache traffic
-        lruSearchCache.clear();
-        metricsCollector.reset();
+            lruSearchCache.clear();
+        });
         long elapsedMs = (System.nanoTime() - start) / 1_000_000L;
-        log.info("Fair JVM JIT warmup completed for both Linear and Smart engines in {} ms (cache cleared, metrics reset).", elapsedMs);
+        log.info("Fair JVM JIT warmup completed for both Linear and Smart engines in {} ms (cache cleared, live metrics untouched).", elapsedMs);
     }
 }

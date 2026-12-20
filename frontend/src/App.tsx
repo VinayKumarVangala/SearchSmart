@@ -86,10 +86,10 @@ export const App: React.FC = () => {
     setRawKeystrokes((c) => c + 1);
   }, []);
 
-  // Load initial metrics, profile, and latest benchmark report
+  // Load metrics scoped to this browser session (never polluted by other visitors or benchmarks)
   const refreshMetrics = useCallback(async () => {
     try {
-      const snap = await searchApi.getMetricsSnapshot();
+      const snap = await searchApi.getMetricsSnapshot(sessionIdRef.current);
       setMetricsSnapshot(snap);
     } catch {
       // Non-fatal during startup or backend restart
@@ -109,17 +109,6 @@ export const App: React.FC = () => {
     void refreshMetrics();
     void refreshProfile(userId);
   }, [refreshMetrics, refreshProfile, userId]);
-
-  // Poll /api/v1/metrics/snapshot every 1 second while dashboard is visible
-  useEffect(() => {
-    if (isFullscreen) {
-      return;
-    }
-    const interval = window.setInterval(() => {
-      void refreshMetrics();
-    }, 1000);
-    return () => window.clearInterval(interval);
-  }, [isFullscreen, refreshMetrics]);
 
   // Execute search on debouncedQuery / engine / layout / userId / limit change with stale-response discarding
   useEffect(() => {
@@ -257,7 +246,7 @@ export const App: React.FC = () => {
 
   const handleResetMetrics = async () => {
     try {
-      await searchApi.resetMetrics();
+      await searchApi.resetMetrics(sessionIdRef.current);
       setRawKeystrokes(0);
       setDebouncedRequests(0);
       await refreshMetrics();

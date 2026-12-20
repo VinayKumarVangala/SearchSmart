@@ -9,35 +9,119 @@ import org.springframework.stereotype.Component;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Arrays;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.function.Supplier;
 
 /**
- * Thread-safe shared metrics collector tracking live per-engine latency,
+ * Thread-safe metrics collector tracking live per-engine latency,
  * retrieval vs end-to-end separation, throughput, work counters, and cache stats.
  *
+ * Supports both per-session isolated metrics (keyed by browser sessionId so concurrent
+ * hosted visitors never overwrite or reset each other's live dashboards) and global
+ * aggregate metrics when sessionId is omitted.
+ *
  * Uses a bounded ring buffer per engine for exact median and P95 calculations
- * without unbounded memory growth.
+ * without unbounded memory growth, plus a ThreadLocal suppression guard so startup
+ * warmup and benchmark runs never pollute live user counters.
  */
 @Component
 public class MetricsCollector {
 
     private static final int LATENCY_WINDOW_SIZE = 2048;
+    private static final int MAX_TRACKED_SESSIONS = 500;
+    private static final ThreadLocal<Integer> SUPPRESS_DEPTH = ThreadLocal.withInitial(() -> 0);
+
+    private static final class SessionBuckets {
+        final EngineAccumulator linearStats = new EngineAccumulator("LINEAR");
+        final EngineAccumulator smartStats = new EngineAccumulator("SMART");
+        volatile Instant sinceResetAt = Instant.now();
+
+        synchronized void reset() {
+            linearStats.reset();
+            smartStats.reset();
+            sinceResetAt = Instant.now();
+        }
+    }
 
     private final SearchDataStore dataStore;
     private final EngineAccumulator linearStats = new EngineAccumulator("LINEAR");
     private final EngineAccumulator smartStats = new EngineAccumulator("SMART");
+    private final Map<String, SessionBuckets> sessionBuckets = new LinkedHashMap<>(64, 0.75f, true) {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<String, SessionBuckets> eldest) {
+            return size() > MAX_TRACKED_SESSIONS;
+        }
+    };
     private volatile Instant sinceResetAt = Instant.now();
 
     public MetricsCollector(SearchDataStore dataStore) {
         this.dataStore = dataStore;
     }
 
+    /**
+     * Executes an internal task (such as JVM warmup or benchmark evaluation) on the current
+     * thread without recording into live user metrics.
+     */
+    public static void runWithoutRecording(Runnable task) {
+        SUPPRESS_DEPTH.set(SUPPRESS_DEPTH.get() + 1);
+        try {
+            task.run();
+        } finally {
+            int next = SUPPRESS_DEPTH.get() - 1;
+            if (next <= 0) {
+                SUPPRESS_DEPTH.remove();
+            } else {
+                SUPPRESS_DEPTH.set(next);
+            }
+        }
+    }
+
+    public static <T> T supplyWithoutRecording(Supplier<T> supplier) {
+        SUPPRESS_DEPTH.set(SUPPRESS_DEPTH.get() + 1);
+        try {
+            return supplier.get();
+        } finally {
+            int next = SUPPRESS_DEPTH.get() - 1;
+            if (next <= 0) {
+                SUPPRESS_DEPTH.remove();
+            } else {
+                SUPPRESS_DEPTH.set(next);
+            }
+        }
+    }
+
+    private static boolean isRecordingSuppressed() {
+        return SUPPRESS_DEPTH.get() > 0;
+    }
+
     public void recordLinear(SearchMetrics metrics) {
+        recordLinear(null, metrics);
+    }
+
+    public void recordLinear(String sessionId, SearchMetrics metrics) {
+        if (isRecordingSuppressed()) {
+            return;
+        }
         linearStats.record(metrics);
+        if (sessionId != null && !sessionId.isBlank()) {
+            getOrCreateSession(sessionId.trim()).linearStats.record(metrics);
+        }
     }
 
     public void recordSmart(SearchMetrics metrics) {
+        recordSmart(null, metrics);
+    }
+
+    public void recordSmart(String sessionId, SearchMetrics metrics) {
+        if (isRecordingSuppressed()) {
+            return;
+        }
         smartStats.record(metrics);
+        if (sessionId != null && !sessionId.isBlank()) {
+            getOrCreateSession(sessionId.trim()).smartStats.record(metrics);
+        }
     }
 
     public MetricsSnapshot snapshot(
@@ -46,7 +130,49 @@ public class MetricsCollector {
             List<String> topTrendingTerms,
             List<String> topPopularTerms
     ) {
+        return snapshot(null, cacheCurrentSize, cacheMaxSize, topTrendingTerms, topPopularTerms);
+    }
+
+    public MetricsSnapshot snapshot(
+            String sessionId,
+            int cacheCurrentSize,
+            int cacheMaxSize,
+            List<String> topTrendingTerms,
+            List<String> topPopularTerms
+    ) {
         Instant now = Instant.now();
+        if (sessionId != null && !sessionId.isBlank()) {
+            SessionBuckets buckets = getSessionIfPresent(sessionId.trim());
+            if (buckets == null) {
+                return new MetricsSnapshot(
+                        now,
+                        now,
+                        dataStore.getCatalogSummary(),
+                        EngineAccumulator.emptySummary("LINEAR"),
+                        EngineAccumulator.emptySummary("SMART"),
+                        cacheCurrentSize,
+                        cacheMaxSize,
+                        topTrendingTerms,
+                        topPopularTerms,
+                        true
+                );
+            }
+            Instant sessionSince = buckets.sinceResetAt;
+            double elapsedSeconds = Math.max(0.001, Duration.between(sessionSince, now).toNanos() / 1_000_000_000.0);
+            return new MetricsSnapshot(
+                    now,
+                    sessionSince,
+                    dataStore.getCatalogSummary(),
+                    buckets.linearStats.toSummary(elapsedSeconds),
+                    buckets.smartStats.toSummary(elapsedSeconds),
+                    cacheCurrentSize,
+                    cacheMaxSize,
+                    topTrendingTerms,
+                    topPopularTerms,
+                    true
+            );
+        }
+
         double elapsedSeconds = Math.max(0.001, Duration.between(sinceResetAt, now).toNanos() / 1_000_000_000.0);
         return new MetricsSnapshot(
                 now,
@@ -65,7 +191,33 @@ public class MetricsCollector {
     public synchronized void reset() {
         linearStats.reset();
         smartStats.reset();
+        sessionBuckets.clear();
         sinceResetAt = Instant.now();
+    }
+
+    public void reset(String sessionId) {
+        if (sessionId == null || sessionId.isBlank()) {
+            reset();
+            return;
+        }
+        synchronized (sessionBuckets) {
+            SessionBuckets existing = sessionBuckets.get(sessionId.trim());
+            if (existing != null) {
+                existing.reset();
+            }
+        }
+    }
+
+    private SessionBuckets getOrCreateSession(String sessionId) {
+        synchronized (sessionBuckets) {
+            return sessionBuckets.computeIfAbsent(sessionId, k -> new SessionBuckets());
+        }
+    }
+
+    private SessionBuckets getSessionIfPresent(String sessionId) {
+        synchronized (sessionBuckets) {
+            return sessionBuckets.get(sessionId);
+        }
     }
 
     private static final class EngineAccumulator {
@@ -140,12 +292,16 @@ public class MetricsCollector {
             typoFallbacks = 0;
         }
 
+        static EngineMetricSummary emptySummary(String engine) {
+            return new EngineMetricSummary(
+                    engine, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0,
+                    0.0, 0.0, 0.0, 0, 0, 0.0, 0.0, 0.0, 0, 0
+            );
+        }
+
         synchronized EngineMetricSummary toSummary(double elapsedSeconds) {
             if (totalRequests == 0) {
-                return new EngineMetricSummary(
-                        engine, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0,
-                        0.0, 0.0, 0.0, 0, 0, 0.0, 0.0, 0.0, 0, 0
-                );
+                return emptySummary(engine);
             }
             long[] sorted = Arrays.copyOf(latencyRing, ringCount);
             Arrays.sort(sorted);

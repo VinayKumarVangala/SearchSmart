@@ -131,7 +131,7 @@ public final class LinearSearchEngine implements SearchEngine {
                 0,
                 false
         );
-        metricsCollector.recordLinear(metrics);
+        metricsCollector.recordLinear(request.sessionId(), metrics);
 
         return new SearchResponse(
                 engineName(),

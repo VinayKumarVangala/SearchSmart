@@ -90,12 +90,14 @@ export const searchApi = {
     });
   },
 
-  getMetricsSnapshot(signal?: AbortSignal): Promise<MetricsSnapshot> {
-    return fetchJson<MetricsSnapshot>(`${API_BASE}/metrics/snapshot`, { signal });
+  getMetricsSnapshot(sessionId?: string, signal?: AbortSignal): Promise<MetricsSnapshot> {
+    const query = sessionId ? `?sessionId=${encodeURIComponent(sessionId)}` : '';
+    return fetchJson<MetricsSnapshot>(`${API_BASE}/metrics/snapshot${query}`, { signal });
   },
 
-  resetMetrics(): Promise<{ reset: boolean }> {
-    return fetchJson<{ reset: boolean }>(`${API_BASE}/metrics/reset`, { method: 'POST' });
+  resetMetrics(sessionId?: string): Promise<{ reset: boolean }> {
+    const query = sessionId ? `?sessionId=${encodeURIComponent(sessionId)}` : '';
+    return fetchJson<{ reset: boolean }>(`${API_BASE}/metrics/reset${query}`, { method: 'POST' });
   },
 
   getLatestBenchmarks(signal?: AbortSignal): Promise<FullBenchmarkReport> {
