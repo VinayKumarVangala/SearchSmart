@@ -188,8 +188,11 @@ public class SearchController {
     }
 
     @GetMapping("/metrics/snapshot")
-    public MetricsSnapshot metricsSnapshot() {
+    public MetricsSnapshot metricsSnapshot(
+            @RequestParam(value = "sessionId", required = false) String sessionId
+    ) {
         return metricsCollector.snapshot(
+                sessionId,
                 intelligence.getCacheCurrentSize(),
                 intelligence.getCacheMaxSize(),
                 intelligence.getTopTrendingTerms(5),
@@ -198,8 +201,10 @@ public class SearchController {
     }
 
     @PostMapping("/metrics/reset")
-    public Map<String, Object> resetMetrics() {
-        metricsCollector.reset();
+    public Map<String, Object> resetMetrics(
+            @RequestParam(value = "sessionId", required = false) String sessionId
+    ) {
+        metricsCollector.reset(sessionId);
         return Map.of(
                 "reset", true,
                 "timestamp", Instant.now().toString()

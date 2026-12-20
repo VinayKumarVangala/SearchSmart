@@ -94,7 +94,7 @@ public final class SmartSearchEngine implements SearchEngine {
                     0,
                     hit.metrics().typoFallbackUsed()
             );
-            metricsCollector.recordSmart(hitMetrics);
+            metricsCollector.recordSmart(request.sessionId(), hitMetrics);
             return new SearchResponse(
                     hit.engine(),
                     request.query(),
@@ -175,7 +175,7 @@ public final class SmartSearchEngine implements SearchEngine {
         );
 
         intelligence.cacheResponse(request, normalizedQuery, response);
-        metricsCollector.recordSmart(metrics);
+        metricsCollector.recordSmart(request.sessionId(), metrics);
         return response;
     }
 
