@@ -22,8 +22,7 @@ import java.util.Optional;
 import java.util.Set;
 
 /**
- * Default foundation implementation used before Member 2's SmartSearchIntelligence bean
- * is present. Performs exact-prefix product deduplication and Top-K truncation only —
+ * Fallback implementation used when no full SmartSearchIntelligence bean is registered. Performs exact-prefix product deduplication and Top-K truncation only —
  * no ranking weights, graph scoring, cache, typo correction, or personalisation.
  */
 @Component
@@ -115,7 +114,7 @@ public class FoundationSmartIntelligence implements SmartSearchIntelligence {
                 request.termId(),
                 request.productId(),
                 request.selectedParameterValueInr(),
-                "Selection acknowledged in foundation mode (intelligence persistence enabled in Member 2 module)."
+                "Selection acknowledged in foundation mode (selection history is not persisted by the fallback)."
         );
     }
 

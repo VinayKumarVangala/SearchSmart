@@ -20,9 +20,8 @@ import java.util.Optional;
 import java.util.Set;
 
 /**
- * Member 2 (Rahul) primary implementation of SmartSearchIntelligence.
- * Automatically replaces FoundationSmartIntelligence via Spring DI without modifying
- * any Member 1 foundation classes.
+ * Primary implementation of SmartSearchIntelligence. Replaces
+ * FoundationSmartIntelligence via Spring dependency injection.
  */
 @Service("smartSearchIntelligenceImpl")
 public class SmartSearchIntelligenceImpl implements SmartSearchIntelligence {

@@ -14,13 +14,12 @@ import java.util.List;
 import java.util.Optional;
 
 /**
- * Extension contract bridging Member 1's Trie retrieval foundation and Member 2's
- * smart intelligence layer (ranking, personalisation, relationship graph, LRU cache,
+ * Extension contract between Trie retrieval and the smart intelligence layer (ranking, personalisation, relationship graph, LRU cache,
  * typo correction, activity stats/trending, and intent parameter completion).
  *
- * Member 1 provides a minimal no-op foundation fallback annotated with
- * {@code @ConditionalOnMissingBean}; Member 2 supplies the full implementation bean
- * without editing Member 1's files.
+ * {@link FoundationSmartIntelligence} is a minimal fallback annotated with
+ * {@code @ConditionalOnMissingBean}; {@code SmartSearchIntelligenceImpl} supplies the
+ * full implementation and replaces it through Spring dependency injection.
  */
 public interface SmartSearchIntelligence {
 

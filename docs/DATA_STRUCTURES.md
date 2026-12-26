@@ -1,6 +1,6 @@
 # SearchSmart — Data Structures & Complexity Reference
 
-## 1. Shared Foundation Structures (Member 1 — Malyala Karthik)
+## 1. Shared Foundation Structures
 
 ### Canonical Dictionary & Lookup Maps (`SearchDataStore`)
 - `List<SearchTerm> dictionary`: immutable canonical list sorted by `normalizedText` ascending, containing **12,000 unique normalized searchable strings** (exceeding the 10,000-term requirement).
@@ -22,8 +22,8 @@
 ### Typed Domain Value Objects
 All models are strongly typed Java records/classes (`Product`, `SearchTerm`, `SearchIntent`, `SearchCandidate`, `ScoreBreakdown`, `ParameterSuggestion`, `SearchMetrics`, `SearchResponse`, `CatalogSummary`). No generic `Pair` class is used for unrelated fields.
 
-## 2. Smart Intelligence Structures (Member 2 — Rahul)
-Documented in `docs/INTELLIGENCE.md` once Member 2's PR is integrated:
+## 2. Smart Intelligence Structures
+See [`INTELLIGENCE.md`](INTELLIGENCE.md) for details:
 - Single shared `ConcurrentHashMap<Integer, SearchStats>` powering both lifetime popularity and recent-window trending.
 - Bounded `Deque<Integer>` per-user recent history and preference maps inside `UserProfile`.
 - Weighted adjacency list `Map<Integer, List<WeightedEdge>>` for product relationships.

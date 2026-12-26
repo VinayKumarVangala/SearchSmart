@@ -1,7 +1,7 @@
-# SearchSmart — Smart Intelligence Layer (Member 2 — Rahul)
+# SearchSmart — Smart Intelligence Layer
 
 ## 1. Shared Data Reuse
-All Member 2 intelligence services inject Member 1's singleton `SearchDataStore` and implement the `SmartSearchIntelligence` SPI (`@Service("smartSearchIntelligenceImpl")`), overriding the foundation fallback cleanly without duplicating the dictionary, product catalogue, or Trie.
+All intelligence services inject the singleton `SearchDataStore` and implement the `SmartSearchIntelligence` SPI (`@Service("smartSearchIntelligenceImpl")`), overriding the foundation fallback cleanly without duplicating the dictionary, product catalogue, or Trie.
 
 ## 2. Core Intelligence Components
 

@@ -20,6 +20,3 @@ npm-debug.log*
 *.iml
 .DS_Store
 Thumbs.db
-
-# Generated handoff binary archives (keep scripts/docs tracked)
-handoff/*.zip

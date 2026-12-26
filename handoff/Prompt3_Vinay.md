@@ -1,5 +1,0 @@
-# Prompt 3 — Vinay Kumar
-
-Work only on the files listed as Vinay-owned in `SearchSmart_Vinay_Package.zip` and follow `Member3_Vinay_Instructions.md`. First pull the latest `main` after Karthik and Rahul's PRs have merged, then create `feature/vinay-ui-benchmark-integration`. Preserve existing backend work.
-
-Implement the React + TypeScript frontend and final integration. Build browser-style Naive/Optimised tabs, default 2/3 search + 1/3 live dashboard, full-screen toggle with restore, Change layout toggle, equal side-by-side comparison with one shared search bar, per-engine metric strips, live dashboard, dropdown/inline suggestions, debounce, stale-response handling and keyboard controls. Consume Java REST APIs; do not implement search logic in the frontend. Add benchmark/relevance views and end-to-end tests. Verify both layouts and the complete clean-clone run. Update README/docs/changelogs. Commit each logical segment separately. Run tests and report actual outcomes. Push and create the final PR only if credentials/remotes permit.

@@ -21,7 +21,7 @@ flowchart LR
 2. **Shared Dictionary:** Both `LinearSearchEngine` and `TrieIndex` operate over the exact same canonical `List<SearchTerm>` (`>= 10,000` unique normalized terms, default `12,000`).
 3. **Strict Engine Separation:** `LinearSearchEngine` performs a genuine `O(N * L)` linear scan with `startsWith` in alphabetical dictionary order and never touches the Trie, LRU cache, relationship graph, ranking weights, or user profiles.
 4. **Retrieval Equivalence:** Before smart ranking/deduplication, `LinearSearchEngine.retrieveExactPrefixTerms` and `SmartSearchEngine.retrieveExactPrefixTerms` return identical exact-prefix term sets.
-5. **Conflict-Free Extension SPI:** `SmartSearchIntelligence` is the clean Spring extension boundary between Member 1 (Karthik's foundation) and Member 2 (Rahul's intelligence layer). Member 1 ships a `@ConditionalOnMissingBean` fallback; Member 2 drops in `SmartSearchIntelligenceImpl` without modifying Member 1's classes.
+5. **Extension SPI:** `SmartSearchIntelligence` is the Spring extension boundary between Trie retrieval and the intelligence layer. `FoundationSmartIntelligence` is a `@ConditionalOnMissingBean` fallback; `SmartSearchIntelligenceImpl` replaces it without changes to the retrieval classes.
 
 ## 3. Lifecycle & Concurrency Strategy
 | Component | Scope | Concurrency Model |
@@ -29,7 +29,7 @@ flowchart LR
 | `SearchDataStore` (dictionary, maps, `TrieIndex`) | Singleton, startup-only | Built once at `@PostConstruct`, effectively immutable for lock-free concurrent reads |
 | `IncrementalTrieNavigator` | Singleton, bounded sessions (`max=500`) | Synchronized access-order `LinkedHashMap` with LRU session eviction |
 | `MetricsCollector` | Singleton, bounded ring buffer (`2048` samples/engine) | Synchronized per-engine accumulator |
-| Activity Stats / User Profiles / LRU Cache (Member 2) | Singleton, bounded | `ConcurrentHashMap`, atomic counters/versions, synchronized LRU map |
+| Activity Stats / User Profiles / LRU Cache | Singleton, bounded | `ConcurrentHashMap`, atomic counters/versions, synchronized LRU map |
 
 ## 4. Assumptions & Synthetic Data Disclosure
 - All product catalogue rows, search phrases, prices, baseline popularity counts, and seeded demo user profiles are **synthetic** and deterministically generated using seed `20260412` so tests and demos are reproducible.
