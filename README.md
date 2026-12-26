@@ -1,5 +1,7 @@
 # SearchSmart — Real-Time E-Commerce Autocomplete & Recommendation Engine
 
+**Live demo:** https://searchsmart.onrender.com (free hosting: the first visit after a quiet spell takes about two minutes)
+
 **Team:** Malyala Karthik, Rahul, Vinay Kumar  
 **Stack:** Java 21 + Spring Boot 3.4.3 (Maven) · React 18 + TypeScript + Vite (npm)  
 **Corpus:** **100,000** unique normalized searchable terms across **28 A–Z e-commerce categories** (`2,115` synthetic products, `444` brands)
